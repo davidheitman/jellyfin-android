@@ -377,7 +377,8 @@ class RemotePlayerService : Service(), CoroutineScope {
     }
 
     /**
-     * Restart the current item if playback is far enough into it, otherwise skip to the previous one.
+     * Restart the current item if playback is far enough into it or it is the first in the queue,
+     * otherwise skip to the previous one.
      *
      * The web client applies this to its own previous track button, but [WebappFunctionChannel.callPlaybackManagerAction]
      * talks to the playback manager directly, which always skips. Without this, media session clients such as car
@@ -387,18 +388,21 @@ class RemotePlayerService : Service(), CoroutineScope {
         val currentState = playbackState
         val canSeek = currentState != null && (currentState.actions and PlaybackState.ACTION_SEEK_TO) != 0L
 
-        if (currentState != null && canSeek && currentPosition(currentState) >= PREVIOUS_TRACK_RESTART_THRESHOLD_MS) {
-            webappFunctionChannel.seekTo(0)
-            setPlaybackState(currentState.state == PlaybackState.STATE_PLAYING, 0, canSeek = true)
-            return
+        when {
+            currentState != null && canSeek && currentPosition(currentState) >= PREVIOUS_TRACK_RESTART_THRESHOLD_MS -> {
+                webappFunctionChannel.seekTo(0)
+                setPlaybackState(currentState.state == PlaybackState.STATE_PLAYING, 0, canSeek = true)
+            }
+            // Only the webapp knows the queue position, so it checks for the first item itself
+            canSeek -> webappFunctionChannel.previousTrackOrRestart()
+            else -> webappFunctionChannel.callPlaybackManagerAction(PLAYBACK_MANAGER_COMMAND_PREVIOUS)
         }
-
-        webappFunctionChannel.callPlaybackManagerAction(PLAYBACK_MANAGER_COMMAND_PREVIOUS)
     }
 
     /**
-     * The position held by a [PlaybackState] is only accurate as of [PlaybackState.getLastPositionUpdateTime],
-     * and the webapp reports progress infrequently, so extrapolate while playing.
+     * The position held by a [PlaybackState] is only accurate as of [PlaybackState.getLastPositionUpdateTime].
+     * The webapp reports it when playback starts, pauses, unpauses or changes state, not while it plays,
+     * so extrapolate from the last report while playing.
      */
     private fun currentPosition(state: PlaybackState): Long = when {
         state.position == PlaybackState.PLAYBACK_POSITION_UNKNOWN -> PlaybackState.PLAYBACK_POSITION_UNKNOWN

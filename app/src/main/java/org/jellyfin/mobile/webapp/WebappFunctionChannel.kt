@@ -22,6 +22,20 @@ class WebappFunctionChannel {
     )
 
     fun seekTo(pos: Long) = call("$PLAYBACK_MANAGER.seekMs($pos);")
+
+    /**
+     * Skip to the previous item, or restart the current one when it is the first in the queue.
+     * Only the webapp knows the queue position, so the check runs there.
+     * Players controlling another session have no getCurrentPlaylistIndex(), so they always skip.
+     */
+    fun previousTrackOrRestart() = call(
+        "(function (pm) {" +
+            "var index;" +
+            "try { index = pm.getCurrentPlaylistIndex(); } catch (e) {}" +
+            "if (index <= 0) pm.seekMs(0); else pm.previousTrack();" +
+            "})($PLAYBACK_MANAGER);",
+    )
+
     fun goBack() = call("$NAVIGATION_HELPER.goBack();")
 
     companion object {
